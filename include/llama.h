@@ -699,6 +699,15 @@ extern "C" {
                  llama_pos p0,
                  llama_pos p1);
 
+    // Remove attention KV entries only (skip recurrent state) for hybrid models.
+    // For speculative decoding rollback where recurrent is restored separately.
+    // No-op and returns true for non-hybrid models.
+    LLAMA_API bool llama_memory_attn_only_seq_rm(
+            struct llama_context * ctx,
+                  llama_seq_id   seq_id,
+                     llama_pos   p0,
+                     llama_pos   p1);
+
     // Copy all tokens that belong to the specified sequence to another sequence
     // p0 < 0 : [0,  p1]
     // p1 < 0 : [p0, inf)

@@ -5,6 +5,7 @@
 #include "llama-batch.h"
 #include "llama-io.h"
 #include "llama-memory.h"
+#include "llama-memory-hybrid.h"
 #include "llama-mmap.h"
 #include "llama-model.h"
 
@@ -2310,6 +2311,7 @@ size_t llama_context::state_get_data(uint8_t * dst, size_t size) {
 }
 
 size_t llama_context::state_set_data(const uint8_t * src, size_t size) {
+    fprintf(stderr, "[CTX RESTORE] state_set_data called, size=%zu\n", size);
     llama_io_read_buffer io(src, size);
     try {
         return state_read_data(io);
@@ -2509,10 +2511,11 @@ size_t llama_context::state_read_data(llama_io_read_i & io) {
         // TODO: add more info which needs to be identical but which is not verified otherwise
     }
 
+    fprintf(stderr, "[CTX RESTORE] arch check passed, memory=%p\n", (void*)memory.get());
     if (memory) {
-        LLAMA_LOG_DEBUG("%s: - reading memory module\n", __func__);
-
+        fprintf(stderr, "[CTX RESTORE] calling memory->state_read\n");
         memory->state_read(io);
+        fprintf(stderr, "[CTX RESTORE] memory->state_read completed\n");
     }
 
     return io.n_bytes();
@@ -3132,6 +3135,23 @@ bool llama_memory_seq_rm(
         return true;
     }
 
+    return mem->seq_rm(seq_id, p0, p1);
+}
+
+bool llama_memory_attn_only_seq_rm(
+        struct llama_context * ctx,
+              llama_seq_id   seq_id,
+                 llama_pos   p0,
+                 llama_pos   p1) {
+    if (!ctx) return true;
+    auto * mem = llama_get_memory(ctx);
+    if (!mem) return true;
+    // Try hybrid — use attention-only removal
+    auto * hybrid = dynamic_cast<llama_memory_hybrid *>(mem);
+    if (hybrid) {
+        return hybrid->attn_only_seq_rm(seq_id, p0, p1);
+    }
+    // Non-hybrid (transformer): regular seq_rm is already attention-only
     return mem->seq_rm(seq_id, p0, p1);
 }
 

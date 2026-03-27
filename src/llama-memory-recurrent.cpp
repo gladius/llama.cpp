@@ -1,5 +1,8 @@
 #include "llama-memory-recurrent.h"
 
+// brain_v26 patch identifier — printed during init to verify correct build
+#define BRAIN_V26_PATCH_ID "brain_v26-debug-20260326-v1"
+
 #include "llama-impl.h"
 #include "llama-io.h"
 #include "llama-batch.h"
@@ -114,7 +117,8 @@ llama_memory_recurrent::llama_memory_recurrent(
         const size_t memory_size_r = size_r_bytes();
         const size_t memory_size_s = size_s_bytes();
 
-        LLAMA_LOG_INFO("%s: size = %7.2f MiB (%6u cells, %3d layers, %2u seqs), R (%s): %7.2f MiB, S (%s): %7.2f MiB\n", __func__,
+        LLAMA_LOG_INFO("%s: [%s] size = %7.2f MiB (%6u cells, %3d layers, %2u seqs), R (%s): %7.2f MiB, S (%s): %7.2f MiB\n", __func__,
+                BRAIN_V26_PATCH_ID,
                 (float)(memory_size_r + memory_size_s) / (1024.0f * 1024.0f), mem_size, n_layer, n_seq_max,
                 ggml_type_name(type_r), (float)memory_size_r / (1024.0f * 1024.0f),
                 ggml_type_name(type_s), (float)memory_size_s / (1024.0f * 1024.0f));
@@ -734,11 +738,19 @@ void llama_memory_recurrent::state_write(llama_io_write_i & io, llama_seq_id seq
 
     io.write(&cell_count, sizeof(cell_count));
 
+    fprintf(stderr, "[RECR SAVE] cell_count=%u head=%u used=%u size=%u\n", cell_count, head, used, size);
+    for (uint32_t i = 0; i < size; ++i) {
+        if (!cells[i].is_empty()) {
+            fprintf(stderr, "[RECR SAVE]   cell[%u] pos=%d tail=%d src=%d\n", i, (int)cells[i].pos, cells[i].tail, cells[i].src);
+        }
+    }
+
     state_write_meta(io, cell_ranges, seq_id);
     state_write_data(io, cell_ranges);
 }
 
 void llama_memory_recurrent::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
+    fprintf(stderr, "[RECR RESTORE ENTRY] seq_id=%d head=%u used=%u size=%u\n", seq_id, head, used, size);
     GGML_UNUSED(flags);
 
     uint32_t cell_count;
@@ -955,6 +967,13 @@ bool llama_memory_recurrent::state_read_meta(llama_io_read_i & io, uint32_t cell
         uint32_t cell_id = head + i;
         // make sure the recurrent states will keep their restored state
         cells[cell_id].src = cell_id;
+    }
+
+    fprintf(stderr, "[RECR RESTORE] cell_count=%u head=%u used=%u size=%u\n", cell_count, head, used, size);
+    for (uint32_t i = 0; i < size; ++i) {
+        if (!cells[i].is_empty()) {
+            fprintf(stderr, "[RECR RESTORE]   cell[%u] pos=%d tail=%d src=%d\n", i, (int)cells[i].pos, cells[i].tail, cells[i].src);
+        }
     }
 
     return true;

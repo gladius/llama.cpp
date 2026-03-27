@@ -82,6 +82,10 @@ public:
     llama_kv_cache * get_mem_attn() const;
     llama_memory_recurrent * get_mem_recr() const;
 
+    // Remove attention KV entries only, skip recurrent state.
+    // For speculative decoding rollback on hybrid models.
+    bool attn_only_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1);
+
 private:
     const llama_hparams & hparams;
 

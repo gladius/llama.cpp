@@ -138,6 +138,13 @@ bool llama_memory_hybrid::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1
     return mem_attn->seq_rm(seq_id, p0, p1);
 }
 
+bool llama_memory_hybrid::attn_only_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
+    // Remove attention KV entries ONLY, skip recurrent.
+    // Used by speculative decoding rollback: recurrent state is restored separately
+    // via recurrent-only checkpoint, attention is rolled back via this function.
+    return mem_attn->seq_rm(seq_id, p0, p1);
+}
+
 void llama_memory_hybrid::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0, llama_pos p1) {
     mem_attn->seq_cp(seq_id_src, seq_id_dst, p0, p1);
     mem_recr->seq_cp(seq_id_src, seq_id_dst, p0, p1);
@@ -184,10 +191,14 @@ void llama_memory_hybrid::state_write(llama_io_write_i & io, llama_seq_id seq_id
 }
 
 void llama_memory_hybrid::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
+    fprintf(stderr, "[HYBRID RESTORE] flags=%d seq_id=%d\n", flags, seq_id);
     if ((flags & LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == 0) {
+        fprintf(stderr, "[HYBRID RESTORE] reading attention state...\n");
         mem_attn->state_read(io, seq_id, flags);
+        fprintf(stderr, "[HYBRID RESTORE] attention done, reading recurrent...\n");
     }
     mem_recr->state_read(io, seq_id, flags);
+    fprintf(stderr, "[HYBRID RESTORE] recurrent done\n");
 }
 
 llama_kv_cache * llama_memory_hybrid::get_mem_attn() const {
