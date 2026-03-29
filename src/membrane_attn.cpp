@@ -714,34 +714,54 @@ membrane_context * membrane_deserialize(const uint8_t * buf, size_t buf_size) {
     }
     mem->ctxs.emplace_back(ctx_mem);
 
-    // Read per-layer
+    // Phase 1: Read per-layer metadata, create tensors, skip over data
+    // Track data offsets so we can fill tensors after allocation
+    std::vector<size_t> k_data_offsets(n_layers);
+    std::vector<size_t> v_data_offsets(n_layers);
+
     for (int32_t i = 0; i < n_layers; i++) {
         membrane_layer_kv lkv;
+        lkv.k = nullptr;
+        lkv.v = nullptr;
         if (!read(&lkv.layer_id, 4)) { delete mem; return nullptr; }
 
-        // K
+        // K dimensions
         int64_t k_ne[3];
         if (!read(k_ne, 3 * sizeof(int64_t))) { delete mem; return nullptr; }
         if (k_ne[0] > 0 && k_ne[1] > 0 && k_ne[2] > 0) {
             lkv.k = ggml_new_tensor_3d(ctx_mem, GGML_TYPE_F32, k_ne[0], k_ne[1], k_ne[2]);
         }
 
-        // V
+        // K data — record offset and skip
+        k_data_offsets[i] = off;
+        size_t k_data_bytes = (size_t)k_ne[0] * k_ne[1] * k_ne[2] * sizeof(float);
+        if (off + k_data_bytes > buf_size) { delete mem; return nullptr; }
+        off += k_data_bytes;
+
+        // V dimensions
         int64_t v_ne[3];
         if (!read(v_ne, 3 * sizeof(int64_t))) { delete mem; return nullptr; }
         if (v_ne[0] > 0 && v_ne[1] > 0 && v_ne[2] > 0) {
             lkv.v = ggml_new_tensor_3d(ctx_mem, GGML_TYPE_F32, v_ne[0], v_ne[1], v_ne[2]);
         }
 
+        // V data — record offset and skip
+        v_data_offsets[i] = off;
+        size_t v_data_bytes = (size_t)v_ne[0] * v_ne[1] * v_ne[2] * sizeof(float);
+        if (off + v_data_bytes > buf_size) { delete mem; return nullptr; }
+        off += v_data_bytes;
+
         mem->layers.push_back(lkv);
     }
+
+    size_t total_consumed = off;
 
     // Pre-allocate mask
     int max_batch = 2048;
     mem->mask_zeros = ggml_new_tensor_4d(ctx_mem, GGML_TYPE_F32, n_tokens, max_batch, 1, 1);
     ggml_set_name(mem->mask_zeros, "membrane_mask_zeros");
 
-    // Allocate buffer
+    // Allocate buffer for all tensors
     auto * buft = ggml_backend_cpu_buffer_type();
     auto * buf_alloc = ggml_backend_alloc_ctx_tensors_from_buft(ctx_mem, buft);
     if (!buf_alloc) {
@@ -754,23 +774,22 @@ membrane_context * membrane_deserialize(const uint8_t * buf, size_t buf_size) {
     // Zero the mask
     ggml_backend_buffer_clear(buf_alloc, 0);
 
-    // Fill tensor data
-    for (auto & l : mem->layers) {
+    // Phase 2: Fill tensor data from saved offsets
+    for (int32_t i = 0; i < n_layers; i++) {
+        auto & l = mem->layers[i];
         if (l.k) {
             size_t k_bytes = ggml_nbytes(l.k);
-            if (off + k_bytes > buf_size) { delete mem; return nullptr; }
-            ggml_backend_tensor_set(l.k, buf + off, 0, k_bytes);
-            off += k_bytes;
+            ggml_backend_tensor_set(l.k, buf + k_data_offsets[i], 0, k_bytes);
         }
         if (l.v) {
             size_t v_bytes = ggml_nbytes(l.v);
-            if (off + v_bytes > buf_size) { delete mem; return nullptr; }
-            ggml_backend_tensor_set(l.v, buf + off, 0, v_bytes);
-            off += v_bytes;
+            ggml_backend_tensor_set(l.v, buf + v_data_offsets[i], 0, v_bytes);
         }
     }
 
+    mem->active = true;
+
     LLAMA_LOG_INFO("%s: deserialized %d tokens, %d layers, %zu bytes\n",
-        __func__, n_tokens, n_layers, off);
+        __func__, n_tokens, n_layers, total_consumed);
     return mem;
 }
