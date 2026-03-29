@@ -1,4 +1,5 @@
 #include "llama-context.h"
+#include "membrane_attn.h"
 
 #include "llama-arch.h"
 #include "llama-impl.h"
@@ -2090,6 +2091,7 @@ llm_graph_params llama_context::graph_params(
         /*.loras       =*/ loras.get(),
         /*.mctx        =*/ mctx,
         /*.cross       =*/ &cross,
+        /*.membrane    =*/ membrane_ctx,
         /*.samplers    =*/ sampling.samplers,
         /*.n_outputs   =*/ n_outputs,
         /*.cb          =*/ graph_get_cb(),
@@ -3108,6 +3110,60 @@ int32_t llama_set_adapter_cvec(
     bool res = ctx->set_adapter_cvec(data, len, n_embd, il_start, il_end);
 
     return res ? 0 : -1;
+}
+
+//
+// membrane
+//
+
+void * llama_membrane_extract(llama_context * ctx, int32_t seq_id) {
+    // Determine v_trans from context params
+    bool v_trans = !ctx->get_cparams().flash_attn;
+
+    membrane_context * mem = membrane_init(ctx->get_model(), v_trans);
+    if (!mem) return nullptr;
+
+    if (!membrane_extract(ctx, seq_id, mem)) {
+        membrane_free(mem);
+        return nullptr;
+    }
+
+    return mem;
+}
+
+void llama_membrane_activate(llama_context * ctx, void * mem_ctx) {
+    ctx->set_membrane(static_cast<membrane_context *>(mem_ctx));
+}
+
+void llama_membrane_deactivate(llama_context * ctx) {
+    ctx->set_membrane(nullptr);
+}
+
+void llama_membrane_free(void * mem_ctx) {
+    membrane_free(static_cast<membrane_context *>(mem_ctx));
+}
+
+int32_t llama_membrane_n_tokens(const void * mem_ctx) {
+    if (!mem_ctx) return 0;
+    return static_cast<const membrane_context *>(mem_ctx)->n_tokens;
+}
+
+void * llama_membrane_merge(const void * a, const void * b) {
+    return membrane_merge(
+        static_cast<const membrane_context *>(a),
+        static_cast<const membrane_context *>(b));
+}
+
+size_t llama_membrane_serialize_size(const void * mem_ctx) {
+    return membrane_serialize_size(static_cast<const membrane_context *>(mem_ctx));
+}
+
+bool llama_membrane_serialize(const void * mem_ctx, uint8_t * buf, size_t buf_size) {
+    return membrane_serialize(static_cast<const membrane_context *>(mem_ctx), buf, buf_size);
+}
+
+void * llama_membrane_deserialize(const uint8_t * buf, size_t buf_size) {
+    return membrane_deserialize(buf, buf_size);
 }
 
 //

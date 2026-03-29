@@ -62,6 +62,8 @@ llm_build_qwen35::llm_build_qwen35(const llama_model & model, const llm_graph_pa
 
         // Residual connection for FFN - add to the tensor from before post_attention_layernorm
         cur = ggml_add(ctx0, cur, ffn_residual);
+
+        cur = build_cvec(cur, il);
         cb(cur, "post_ffn", il);
 
         // Input for next layer

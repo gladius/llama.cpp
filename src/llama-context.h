@@ -222,6 +222,10 @@ private:
 public:
     uint32_t graph_max_nodes(uint32_t n_tokens) const;
 
+    // membrane: set/get external memory context for attention injection
+    void set_membrane(struct membrane_context * mem) { membrane_ctx = mem; }
+    struct membrane_context * get_membrane() const { return membrane_ctx; }
+
     // can reuse the llm_graph_result instance of the context (for example to update a memory module)
     llm_graph_result * get_gf_res_reserve() const;
 
@@ -260,6 +264,8 @@ private:
 
     llama_adapter_cvec_ptr  cvec;
     llama_adapter_loras_ptr loras;
+
+    struct membrane_context * membrane_ctx = nullptr; // membrane: external memory K/V for attention injection
 
     llama_cross cross; // TODO: tmp for handling cross-attention - need something better probably
 

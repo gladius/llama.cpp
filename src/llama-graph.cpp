@@ -1,4 +1,5 @@
 #include "llama-graph.h"
+#include "membrane_attn.h"
 
 #include "llama-impl.h"
 #include "llama-batch.h"
@@ -877,6 +878,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     loras            (params.loras),
     mctx             (params.mctx),
     cross            (params.cross),
+    membrane         (params.membrane),
     samplers         (params.samplers),
     cb_func          (params.cb),
     res              (params.res),
@@ -2002,13 +2004,20 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, v_idxs, il));
     }
 
-    const auto & kq_mask = inp->get_kq_mask();
+    ggml_tensor * kq_mask_used = inp->get_kq_mask();
 
     ggml_tensor * q = q_cur;
     ggml_tensor * k = mctx_cur->get_k(ctx0, il);
     ggml_tensor * v = mctx_cur->get_v(ctx0, il);
 
-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, sinks, v_mla, kq_scale, il);
+    // MEMBRANE: extend attention with external memory K/V
+    if (membrane && membrane->active && membrane->has_layer(il)) {
+        k = membrane_concat_k(ctx0, k, membrane, il);
+        v = membrane_concat_v(ctx0, v, membrane, il);
+        kq_mask_used = membrane_extend_mask(ctx0, kq_mask_used, membrane);
+    }
+
+    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask_used, sinks, v_mla, kq_scale, il);
     cb(cur, "kqv_out", il);
 
     if (wo) {

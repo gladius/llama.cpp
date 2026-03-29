@@ -679,6 +679,51 @@ extern "C" {
                          int32_t   il_end);
 
     //
+    // Membrane — Neural Memory Substrate
+    //
+    // Extends attention with external memory K/V. Memory K/V is concatenated
+    // with cache K/V at each attention layer. SSM layers are unaffected.
+    //
+
+    // Extract per-layer K/V from the current KV cache state after processing memory text.
+    // Returns an opaque membrane context, or nullptr on failure.
+    // The context must be freed with llama_membrane_free().
+    LLAMA_API void * llama_membrane_extract(
+            struct llama_context * ctx,
+                         int32_t   seq_id);
+
+    // Activate a membrane context — future decodes will inject its K/V into attention.
+    LLAMA_API void llama_membrane_activate(
+            struct llama_context * ctx,
+                           void * mem_ctx);
+
+    // Deactivate membrane (stop injecting memory K/V)
+    LLAMA_API void llama_membrane_deactivate(
+            struct llama_context * ctx);
+
+    // Free a membrane context
+    LLAMA_API void llama_membrane_free(void * mem_ctx);
+
+    // Get the number of memory tokens in the membrane context
+    LLAMA_API int32_t llama_membrane_n_tokens(const void * mem_ctx);
+
+    // Merge two membrane contexts into a new combined one.
+    // K/V from both are concatenated. Returns new context (caller must free).
+    LLAMA_API void * llama_membrane_merge(const void * a, const void * b);
+
+    // Get the total bytes needed to serialize this membrane context.
+    LLAMA_API size_t llama_membrane_serialize_size(const void * mem_ctx);
+
+    // Serialize membrane to a byte buffer.
+    // buf must be at least llama_membrane_serialize_size() bytes.
+    // Returns true on success.
+    LLAMA_API bool llama_membrane_serialize(const void * mem_ctx, uint8_t * buf, size_t buf_size);
+
+    // Deserialize membrane from a byte buffer.
+    // Returns a new membrane context (caller must free), or nullptr on failure.
+    LLAMA_API void * llama_membrane_deserialize(const uint8_t * buf, size_t buf_size);
+
+    //
     // Memory
     //
 

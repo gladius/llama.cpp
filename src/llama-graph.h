@@ -16,6 +16,8 @@ struct ggml_cgraph;
 struct ggml_context;
 struct ggml_tensor;
 
+struct membrane_context;
+
 struct llama_cparams;
 
 struct llama_memory_context_i;
@@ -533,6 +535,7 @@ struct llm_graph_params {
     const llama_adapter_loras    * loras;
     const llama_memory_context_i * mctx;
     const llama_cross            * cross;
+    const membrane_context       * membrane;
 
     std::map<llama_seq_id, llama_sampler *> samplers;
 
@@ -741,6 +744,7 @@ struct llm_graph_context {
     const llama_adapter_loras    * loras;
     const llama_memory_context_i * mctx;
     const llama_cross            * cross;
+    const membrane_context       * membrane;
 
     std::map<llama_seq_id, llama_sampler *> samplers;
 
